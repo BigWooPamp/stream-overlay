@@ -1,116 +1,201 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Stream Overlay</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Anna Banana & Miguel Backup Overlay</title>
 
 <style>
-    body {
-        margin: 0;
-        padding: 0;
-        background: transparent;
-        overflow: hidden;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
+body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
 
-    #footer {
-        position: absolute;
-        top: 0;
-        width: 100%;
-        text-align: center;
-        font-size: 22px;
-        font-weight: 500;
-        color: white;
-        text-shadow: 0px 0px 6px rgba(0,0,0,0.7);
-        pointer-events: none;
-        padding-top: 5px;
-    }
+#footer {
+    position: absolute;
+    top: 15px;
+    left: 50%;
+    transform: translateX(-50%);
+
+    color: white;
+    font-size: 20px;
+    font-weight: 500;
+    letter-spacing: 0.3px;
+
+    text-shadow:
+        0 0 3px rgba(0,0,0,1),
+        0 0 8px rgba(0,0,0,.95),
+        0 0 12px rgba(0,0,0,.85);
+
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.location {
+    color: #FFD966;
+}
 </style>
 </head>
 
 <body>
-<div id="footer">Loading…</div>
+
+<div id="footer">Loading...</div>
 
 <script>
-// ------------------------------
-// CONFIG
-// ------------------------------
-const WEATHER_API_KEY = "8ea16d3d68ee842cdbba6357baca4037";
 
-// ------------------------------
-// TIME (with seconds)
-// ------------------------------
+// ===================================
+// CONFIG
+// ===================================
+
+const WEATHER_API_KEY = "YOUR_NEW_OPENWEATHER_API_KEY";
+
+// ===================================
+// DATA STORAGE
+// ===================================
+
+let locationData = null;
+let weatherText = "--°F / --°C";
+
+// ===================================
+// TIME
+// ===================================
+
 function formatTime() {
+
     const now = new Date();
+
     let hours = now.getHours();
     const minutes = now.getMinutes().toString().padStart(2, "0");
-    const seconds = now.getSeconds().toString().padStart(2, "0");
+
     const ampm = hours >= 12 ? "PM" : "AM";
+
     hours = hours % 12 || 12;
-    return `${hours}:${minutes}:${seconds} ${ampm}`;
+
+    return `${hours}:${minutes} ${ampm}`;
 }
 
-// ------------------------------
-// IP-BASED LOCATION + WEATHER
-// ------------------------------
+// ===================================
+// IP LOCATION
+// ===================================
+
 async function fetchIPLocation() {
+
     try {
-        const res = await fetch("https://ipapi.co/json/");
-        const data = await res.json();
+
+        const response = await fetch(
+            "https://ipapi.co/json/"
+        );
+
+        const data = await response.json();
+
         return {
             city: data.city,
             region: data.region,
             lat: data.latitude,
             lon: data.longitude
         };
-    } catch (e) {
+
+    } catch (error) {
+
+        console.error("Location Error:", error);
+
         return null;
     }
 }
+
+// ===================================
+// WEATHER
+// ===================================
 
 async function fetchWeather(lat, lon) {
+
     try {
-        const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${WEATHER_API_KEY}&units=imperial`;
-        const res = await fetch(url);
-        const data = await res.json();
+
+        const url =
+            `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${WEATHER_API_KEY}&units=imperial`;
+
+        const response = await fetch(url);
+
+        const data = await response.json();
+
         const tempF = Math.round(data.main.temp);
-        const tempC = Math.round((tempF - 32) * 5/9);
+
+        const tempC = Math.round(
+            (tempF - 32) * 5 / 9
+        );
+
         return `${tempF}°F / ${tempC}°C`;
-    } catch (e) {
-        return null;
+
+    } catch (error) {
+
+        console.error("Weather Error:", error);
+
+        return "--°F / --°C";
     }
 }
 
-// ------------------------------
-// UPDATE FOOTER
-// ------------------------------
-let locationData = null;
-let weatherText = null;
+// ===================================
+// REFRESH LOCATION + WEATHER
+// ===================================
 
-async function initOverlay() {
+async function refreshData() {
+
     locationData = await fetchIPLocation();
+
     if (locationData) {
-        weatherText = await fetchWeather(locationData.lat, locationData.lon);
+
+        weatherText = await fetchWeather(
+            locationData.lat,
+            locationData.lon
+        );
     }
+
+    updateFooter();
 }
+
+// ===================================
+// UPDATE DISPLAY
+// ===================================
 
 function updateFooter() {
+
     const timeText = formatTime();
 
-    // Build footer with non-breaking spaces
-    let footer = timeText;
+    let html =
+        `${timeText}
+        &nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;
+        ${weatherText}`;
 
-    if (weatherText && locationData) {
-        footer += `&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${weatherText}`;
-        footer += `&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${locationData.city}, ${locationData.region}`;
+    if (locationData) {
+
+        html +=
+        `&nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;
+        <span class="location">
+        ${locationData.city}, ${locationData.region}
+        </span>`;
     }
 
-    document.getElementById("footer").innerHTML = footer;
+    document.getElementById("footer").innerHTML =
+        html;
 }
 
-initOverlay();
-setInterval(updateFooter, 1000);
+// ===================================
+// STARTUP
+// ===================================
+
+refreshData();
+
+updateFooter();
+
+// update clock every minute
+setInterval(updateFooter, 60000);
+
+// update weather + location every 5 minutes
+setInterval(refreshData, 300000);
+
 </script>
 
 </body>
