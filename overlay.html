@@ -30,14 +30,11 @@ body {
 
 #footer {
     position: absolute;
-
     top: 15px;
     left: 50%;
-
     transform: translateX(-50%);
 
     color: white;
-
     font-size: 20px;
     font-weight: 500;
     letter-spacing: 0.3px;
@@ -66,25 +63,29 @@ body {
 
 <script>
 
-// ===================================
+// =====================================
 // CONFIGURATION
-// ===================================
+// =====================================
 
-// Insert your existing OpenWeather API key.
+// Public weather endpoint.
+// No private API keys are stored here.
 
-const WEATHER_API_KEY = "1f135753cc9a1e6b5b8b6251f7931fcb";
+const WEATHER_ENDPOINT =
+"https://tlezqdrorgpbbmbexdui.supabase.co/functions/v1/backup-weather";
 
-// ===================================
+// =====================================
 // DATA STORAGE
-// ===================================
+// =====================================
 
 let locationData = null;
 
 let weatherText = "--°F / --°C";
 
-// ===================================
-// CURRENT TIME
-// ===================================
+let refreshing = false;
+
+// =====================================
+// TIME
+// =====================================
 
 function formatTime() {
 
@@ -105,9 +106,9 @@ function formatTime() {
     return `${hours}:${minutes} ${ampm}`;
 }
 
-// ===================================
+// =====================================
 // IP-BASED LOCATION
-// ===================================
+// =====================================
 
 async function fetchIPLocation() {
 
@@ -126,9 +127,16 @@ async function fetchIPLocation() {
 
         const data = await response.json();
 
+        const lat = Number(data.latitude);
+        const lon = Number(data.longitude);
+
         if (
-            !Number.isFinite(Number(data.latitude)) ||
-            !Number.isFinite(Number(data.longitude))
+            !Number.isFinite(lat) ||
+            !Number.isFinite(lon) ||
+            lat < -90 ||
+            lat > 90 ||
+            lon < -180 ||
+            lon > 180
         ) {
             throw new Error(
                 "Invalid location information"
@@ -136,10 +144,10 @@ async function fetchIPLocation() {
         }
 
         return {
-            city: data.city,
-            region: data.region,
-            lat: data.latitude,
-            lon: data.longitude
+            city: data.city || "",
+            region: data.region || "",
+            lat,
+            lon
         };
 
     } catch (error) {
@@ -153,16 +161,16 @@ async function fetchIPLocation() {
     }
 }
 
-// ===================================
-// CURRENT WEATHER
-// ===================================
+// =====================================
+// WEATHER FROM PRIVATE SERVICE
+// =====================================
 
 async function fetchWeather(lat, lon) {
 
     try {
 
         const url = new URL(
-            "https://api.openweathermap.org/data/2.5/weather"
+            WEATHER_ENDPOINT
         );
 
         url.searchParams.set(
@@ -176,18 +184,16 @@ async function fetchWeather(lat, lon) {
         );
 
         url.searchParams.set(
-            "appid",
-            WEATHER_API_KEY
-        );
-
-        url.searchParams.set(
-            "units",
-            "imperial"
+            "refresh",
+            String(Date.now())
         );
 
         const response = await fetch(
             url.toString(),
-            { cache: "no-store" }
+            {
+                method: "GET",
+                cache: "no-store"
+            }
         );
 
         if (!response.ok) {
@@ -198,25 +204,16 @@ async function fetchWeather(lat, lon) {
 
         const data = await response.json();
 
-        const temperature = Number(
-            data?.main?.temp
-        );
-
-        if (!Number.isFinite(temperature)) {
+        if (
+            data.status !== "online" ||
+            typeof data.temperature !== "string"
+        ) {
             throw new Error(
-                "Invalid weather information"
+                "Weather unavailable"
             );
         }
 
-        const tempF = Math.round(
-            temperature
-        );
-
-        const tempC = Math.round(
-            (temperature - 32) * 5 / 9
-        );
-
-        return `${tempF}°F / ${tempC}°C`;
+        return data.temperature;
 
     } catch (error) {
 
@@ -225,84 +222,133 @@ async function fetchWeather(lat, lon) {
             error
         );
 
-        return "--°F / --°C";
+        return null;
     }
 }
 
-// ===================================
+// =====================================
 // REFRESH LOCATION AND WEATHER
-// ===================================
+// =====================================
 
 async function refreshData() {
 
-    const newLocation =
-        await fetchIPLocation();
+    if (refreshing) return;
 
-    if (newLocation) {
+    refreshing = true;
 
-        locationData = newLocation;
+    try {
 
-        weatherText = await fetchWeather(
-            locationData.lat,
-            locationData.lon
-        );
+        const newLocation =
+            await fetchIPLocation();
+
+        if (newLocation) {
+
+            locationData = newLocation;
+
+            const newWeather =
+                await fetchWeather(
+                    locationData.lat,
+                    locationData.lon
+                );
+
+            if (newWeather) {
+                weatherText = newWeather;
+            } else {
+                weatherText = "--°F / --°C";
+            }
+
+        } else {
+
+            // Do not invent a new location.
+            // Retain the last valid city.
+
+            weatherText = "--°F / --°C";
+        }
+
+        updateFooter();
+
+    } finally {
+
+        refreshing = false;
     }
-
-    updateFooter();
 }
 
-// ===================================
+// =====================================
 // UPDATE DISPLAY
-// ===================================
+// =====================================
 
 function updateFooter() {
 
     const timeText = formatTime();
 
-    let html =
-        `${timeText}
-        &nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;
-        ${weatherText}`;
+    const footer =
+        document.getElementById("footer");
+
+    footer.textContent = "";
+
+    const timeSpan =
+        document.createElement("span");
+
+    timeSpan.textContent = timeText;
+
+    footer.appendChild(timeSpan);
+
+    const separator1 =
+        document.createElement("span");
+
+    separator1.innerHTML =
+        "&nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;";
+
+    footer.appendChild(separator1);
+
+    const weatherSpan =
+        document.createElement("span");
+
+    weatherSpan.textContent = weatherText;
+
+    footer.appendChild(weatherSpan);
 
     if (locationData) {
 
-        const city =
-            locationData.city || "";
-
-        const region =
-            locationData.region || "";
-
-        const locationText =
-            [city, region]
-                .filter(Boolean)
-                .join(", ");
+        const locationText = [
+            locationData.city,
+            locationData.region
+        ].filter(Boolean).join(", ");
 
         if (locationText) {
 
-            html +=
-            `&nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;
-            <span class="location">
-            ${locationText}
-            </span>`;
+            const separator2 =
+                document.createElement("span");
+
+            separator2.innerHTML =
+                "&nbsp;&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;";
+
+            footer.appendChild(separator2);
+
+            const locationSpan =
+                document.createElement("span");
+
+            locationSpan.className = "location";
+
+            locationSpan.textContent =
+                locationText;
+
+            footer.appendChild(locationSpan);
         }
     }
-
-    document.getElementById(
-        "footer"
-    ).innerHTML = html;
 }
 
-// ===================================
+// =====================================
 // START DISPLAY
-// ===================================
+// =====================================
 
-// Retrieve the initial location and weather.
-
-refreshData();
-
-// Display the current time immediately.
+// Show the clock immediately.
 
 updateFooter();
+
+// Retrieve current location and weather.
+
+refreshData();
 
 // Update the clock every minute.
 
@@ -311,7 +357,8 @@ setInterval(
     60000
 );
 
-// Refresh location and weather every 2 minutes.
+// Refresh location and weather
+// every two minutes.
 
 setInterval(
     refreshData,
